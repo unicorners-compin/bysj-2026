@@ -43,6 +43,7 @@ FOOT = "多进程原型：1 个协调进程 + 4 个工作进程，运行中 SIGK
 def setup_font():
     from matplotlib import font_manager
     for path in (
+        "C:/Windows/Fonts/msyh.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",

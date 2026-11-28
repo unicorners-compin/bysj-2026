@@ -45,6 +45,8 @@ FOOT = "教学原型：单机事件驱动仿真（阶段计算真实执行，时
 def setup_font():
     from matplotlib import font_manager
     p = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    if Path("C:/Windows/Fonts/msyh.ttc").exists():
+        p = "C:/Windows/Fonts/msyh.ttc"
     if Path(p).exists():
         font_manager.fontManager.addfont(p)
         plt.rcParams["font.family"] = font_manager.FontProperties(fname=p).get_name()

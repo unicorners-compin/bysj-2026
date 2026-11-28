@@ -14,7 +14,6 @@ from __future__ import annotations
 
 import multiprocessing as mp
 import os
-import signal
 import threading
 import time
 from multiprocessing.reduction import ForkingPickler
@@ -61,6 +60,8 @@ class KillSpec:
 
     task_index: int
     stage_id: int
+    timing: str = "during"
+    seed: int = 0
 
 
 class ConfirmLog:
@@ -144,7 +145,8 @@ def _worker_main(wid, in_q, out_q, combo: Combo, cfg: MpCfg, cur_task, cur_stage
                 stage_t0[wid] = time.monotonic()
                 cur_stage[wid] = stage
                 t0 = time.perf_counter()
-                out = _run_for(stage, data, combo, cfg.min_stage_s)
+                duration = cfg.min_stage_s * (combo.transform_cost_us / 10 if stage == 1 else 1)
+                out = _run_for(stage, data, combo, duration)
                 dt = time.perf_counter() - t0
                 cur_stage[wid] = -1
                 cost = stage_cost_s(stage, len(data.key), combo)
@@ -203,13 +205,16 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
     if kill is not None and not (0 <= kill.task_index < cfg.n_tasks and 0 <= kill.stage_id < N_STAGES):
         raise ValueError("kill target is outside this job")
 
+    if kill and kill.timing not in ("during", "before_confirm", "after_confirm"):
+        raise ValueError("unknown fault timing")
+
     ctx = mp.get_context("spawn")
     out_q = ctx.Queue()
     in_qs = [ctx.Queue() for _ in range(cfg.n_workers)]
-    cur_task = ctx.Array("i", [-1] * cfg.n_workers)
-    cur_stage = ctx.Array("i", [-1] * cfg.n_workers)
-    stage_t0 = ctx.Array("d", [0.0] * cfg.n_workers)
-    last_hb = ctx.Array("d", [time.monotonic()] * cfg.n_workers)
+    cur_task = ctx.Array("i", [-1] * cfg.n_workers, lock=False)
+    cur_stage = ctx.Array("i", [-1] * cfg.n_workers, lock=False)
+    stage_t0 = ctx.Array("d", [0.0] * cfg.n_workers, lock=False)
+    last_hb = ctx.Array("d", [time.monotonic()] * cfg.n_workers, lock=False)
     victim = ctx.Value("i", -1)
     kill_at = ctx.Value("d", 0.0)
     killed_stage_v = ctx.Value("i", -1)
@@ -301,7 +306,7 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
         proc = procs[wid]
         if proc.is_alive():
             try:
-                os.kill(proc.pid, signal.SIGKILL)
+                proc.kill()
             except (ProcessLookupError, PermissionError, AttributeError):
                 pass
         proc.join(timeout=2)
@@ -309,7 +314,8 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
             st["victim_exit"] = proc.exitcode
             st["detect_reason"] = reason
             st["detect_s"] = time.monotonic() - kill_at.value
-            st["lost_compute_s"] = max(0.0, kill_at.value - stage_t0[wid])
+            if kill.timing == "during":
+                st["lost_compute_s"] = max(0.0, kill_at.value - stage_t0[wid])
         task_id = inflight.pop(wid, None)
         if task_id and task_id not in done:
             _requeue(task_id)
@@ -326,19 +332,32 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
             data, dt = msg[4], msg[5]
         else:
             data, dt = msg[4], msg[5]
+        if kind == "ckpt":
+            st["ckpt_bytes"] += queued_bytes(data)
         st["stage_runs"] += 1
+        target = kill and task_id == affected and stage == kill.stage_id and victim.value < 0
+        if target and kill.timing in ("before_confirm", "after_confirm"):
+            boundary_delay = np.random.default_rng(kill.seed).uniform(0.001, 0.005)
+        if target and kill.timing == "before_confirm":
+            time.sleep(boundary_delay)
+            st["lost_compute_s"] = float(dt)
+            _terminate(wid, stage)
+            return
         status = log.accept(task_id, stage, kind, data)
         if status == "dup":
             st["reexec_stages"] += 1
             st["reexec_wall"] += float(dt)
         elif kind == "ckpt":
-            st["ckpt_bytes"] += queued_bytes(data)
             saved[task_id].append(stage)
             ckpt_data[(task_id, stage)] = data
         elif kind == "final":
             done.add(task_id)
             if task_id == affected and affected_done_at is None:
                 affected_done_at = time.monotonic()
+        if target and kill.timing == "after_confirm":
+            time.sleep(boundary_delay)
+            _terminate(wid, stage)
+            return
         if wid in dead or not procs[wid].is_alive():
             return
         in_qs[wid].put(("ack", "stop" if kind == "final" else "continue"))
@@ -384,23 +403,29 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
             if wid in ready and now - last_hb[wid] > cfg.hb_timeout:
                 _handle_death(wid, "heartbeat")
 
+    def _terminate(wid, stage):
+        proc = procs[wid]
+        victim.value = wid
+        kill_at.value = time.monotonic()
+        killed_stage_v.value = stage
+        victim_pid_v.value = proc.pid
+        proc.kill()
+        proc.join(timeout=2)
+        if proc.exitcode is None:
+            raise RuntimeError("worker termination failed")
+
     def _killer():
-        if kill is None:
+        if kill is None or kill.timing != "during":
             return
+        delay = cfg.min_stage_s * np.random.default_rng(kill.seed).uniform(0.1, 0.5)
         while not stop_killer.is_set():
             for wid, proc in enumerate(procs):
                 if wid in dead or not proc.is_alive() or not proc.pid:
                     continue
                 if cur_task[wid] == kill.task_index and cur_stage[wid] == kill.stage_id:
-                    with victim.get_lock():
-                        victim.value = wid
-                        kill_at.value = time.monotonic()
-                        killed_stage_v.value = int(cur_stage[wid])
-                        victim_pid_v.value = int(proc.pid)
-                    try:
-                        os.kill(proc.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
+                    if time.monotonic() - stage_t0[wid] < delay:
+                        continue
+                    _terminate(wid, kill.stage_id)
                     return
             time.sleep(0.001)
 
@@ -413,6 +438,7 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
             _poll_failures()
             if time.monotonic() > arm:
                 raise TimeoutError(f"workers not ready: {sorted(ready)}")
+        last_hb[:] = [time.monotonic()] * cfg.n_workers
         killer.start()
         t_run0 = time.monotonic()
         _assign()
@@ -446,7 +472,7 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
 
     makespan = time.monotonic() - t_run0 if t_run0 is not None else float("nan")
     if kill is not None and affected_done_at is not None and kill_at.value > 0:
-        recovery = affected_done_at - kill_at.value
+        recovery = max(0.0, affected_done_at - kill_at.value)
     else:
         recovery = 0.0 if kill is None else float("nan")
     victim_wid = victim.value if victim.value >= 0 else None
@@ -460,6 +486,9 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
         total=log.total(),
         final_count=log.final_count,
         dup_intercepted=log.dup_intercepted,
+        dedup_entries=len(log.confirmed),
+        dedup_serialized_bytes=queued_bytes(log.confirmed),
+        retained_checkpoint_bytes=sum(queued_bytes(v) for v in log.ckpt.values()),
         ckpt_bytes=st["ckpt_bytes"],
         recovery_load_bytes=st["recovery_load_bytes"],
         state_transfer_bytes=st["ckpt_bytes"] + st["recovery_load_bytes"],
