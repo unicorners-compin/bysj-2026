@@ -56,6 +56,7 @@ FOOT = "教学原型：MNIST 两出口 CNN 的出口输出 + Python 进程内链
 def setup_font():
     from matplotlib import font_manager
     for path in (
+        "C:/Windows/Fonts/msyh.ttc",
         "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
         "/usr/share/fonts/truetype/wqy/wqy-microhei.ttc",
         "/usr/share/fonts/truetype/droid/DroidSansFallbackFull.ttf",
