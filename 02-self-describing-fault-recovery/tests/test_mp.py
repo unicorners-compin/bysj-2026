@@ -124,7 +124,10 @@ def test_kill_worker_output_equals_fault_free_and_dedup():
         assert killed["final_count"] == common["n_tasks"]
         assert killed["digest"] == fault_free["digest"]
         assert np.allclose(killed["total"], fault_free["total"])
-        assert killed["victim_exitcode"] == -signal.SIGKILL
+        if os.name == "posix":
+            assert killed["victim_exitcode"] == -signal.SIGKILL
+        else:
+            assert killed["victim_exitcode"] not in (None, 0)
         assert killed["victim_pid"] != killed["coordinator_pid"]
         assert killed["coordinator_pid"] == os.getpid()
         assert killed["killed_stage"] == 1
