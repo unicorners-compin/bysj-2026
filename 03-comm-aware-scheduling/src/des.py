@@ -288,12 +288,13 @@ class Sim:
                     p95_ct_ms=float(np.percentile(ct, 95)), p99_ct_ms=float(np.percentile(ct, 99)),
                     on_time_rate=float(on_time.mean()), reject_rate=float(self.rejected.mean()),
                     mean_comm_ms=float(self.t_comm[ok].mean()), mean_wait_ms=float(wait.mean()),
+                    migration_count=int(self.migrated.sum()),
                     migrated_ratio=float(self.migrated.mean()),
                     mig_bytes_ratio=float(self.mig_bytes / max(self.data.sum(), 1e-9)),
                     far_ratio=float(np.isin(self.node[ok], FAR).mean()),
                     link_util_std=float(util.std()), link_util_max=float(util.max()),
                     node_util_std=float(busy.std()), node_util_max=float(busy.max()),
-                    wall_s=float(self.wall_s), _ct=ct)
+                    wall_s=float(self.wall_s), _ct=ct, _node_util=busy)
 
 
 POLICIES = {

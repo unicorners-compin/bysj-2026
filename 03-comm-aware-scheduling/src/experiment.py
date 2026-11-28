@@ -25,7 +25,7 @@ from .des import CONDS, POLICIES, Cond, NetCfg, Sim, simulate
 ROOT = Path(__file__).resolve().parents[1]
 FIGS = ROOT / "figs"
 SEEDS = (1, 2, 3, 4, 5)
-SWEEP_SEEDS = (1, 2, 3)
+SWEEP_SEEDS = SEEDS
 TUNE_SEEDS = (101, 102, 103)
 TUNE_COND = Cond("TUNE", 0.6, 1000.0, 300.0, "调参场景")
 THETAS = (0.0, 2.0, 5.0, 10.0, 20.0, 40.0, 80.0)
@@ -36,12 +36,14 @@ COL = {"random": "#9ca3af", "round_robin": "#6b7280", "nearest": "#f59e0b", "lea
        "comm_only": "#a855f7", "load_only": "#06b6d4", "joint": "#f43f5e", "joint_migrate": "#16a34a"}
 FOOT = "教学原型：Python 离散事件仿真（仿真时间 ms），非真实网络/硬件/DPDK"
 METRICS = ("mean_ct_ms", "p50_ct_ms", "p95_ct_ms", "p99_ct_ms", "on_time_rate", "reject_rate", "mean_comm_ms", "mean_wait_ms",
-           "migrated_ratio", "mig_bytes_ratio", "far_ratio", "link_util_std", "link_util_max", "node_util_std", "node_util_max", "wall_s")
+           "migration_count", "migrated_ratio", "mig_bytes_ratio", "far_ratio", "link_util_std", "link_util_max", "node_util_std", "node_util_max", "wall_s")
 
 
 def setup_font():
     from matplotlib import font_manager
     p = "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+    if Path("C:/Windows/Fonts/msyh.ttc").exists():
+        p = "C:/Windows/Fonts/msyh.ttc"
     if Path(p).exists():
         font_manager.fontManager.addfont(p)
         plt.rcParams["font.family"] = font_manager.FontProperties(fname=p).get_name()
