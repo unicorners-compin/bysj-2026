@@ -12,6 +12,7 @@ Run from topic root:  python3 -m src.experiment
 from __future__ import annotations
 
 import csv
+import math
 from collections import Counter, defaultdict
 from pathlib import Path
 
@@ -82,8 +83,16 @@ def tune_lambda():
         ff = run(TUNE_COMBO, cfg)
         mks = [run(TUNE_COMBO, cfg, f)["makespan"] for _, _, _, f in crash_faults(777)]
         rows.append({"lambda": lam, "ff_makespan_s": r5(ff["makespan"]), "mean_fault_makespan_s": r5(np.mean(mks)),
+                     # 选参标准是恢复增量（含故障平均完成时间减无故障完成时间），不是绝对完成时间：
+                     # 绝对值里含无故障基线，lam=4.0 不存检查点时基线最快，会盖过它恢复多花的代价而被误选为最优。
+                     "recovery_increment_s": r5(float(np.mean(mks)) - ff["makespan"]),
                      "ff_ckpt_MB": r5(ff["ckpt_bytes"] / 1e6), "saves": ff["saves"]})
-    best = min(rows, key=lambda r: (r["mean_fault_makespan_s"], r["ff_ckpt_MB"]))["lambda"]
+    best_inc = min(r["recovery_increment_s"] for r in rows)
+    cands = [r for r in rows if r["recovery_increment_s"] == best_inc]
+    best_ckpt = min(r["ff_ckpt_MB"] for r in cands)
+    cands = [r for r in cands if r["ff_ckpt_MB"] == best_ckpt]
+    # 并列时取最接近 1.0 的 lam（惯例值）：lam=0.5/1.0/2.0 在调参配置上增量相同
+    best = min(cands, key=lambda r: abs(math.log2(r["lambda"])))["lambda"]
     return best, rows
 
 
@@ -105,6 +114,10 @@ def exp_a(lam):
             cfg = SimCfg(strategy=st, lam=lam)
             ff = refs[st]
             for stage, tm, rep, f in crash_faults(1000 + ord(cname)):
+                if stage == 2 and tm == "after_ack":
+                    # 聚合阶段确认后任务已完成，崩溃只会杀死空闲节点，没有在途任务可恢复，
+                    # 不是一次恢复案例，不计入按阶段统计（见 des.py on_ack）。
+                    continue
                 r = run(combo, cfg, f)
                 aff = r["affected"]
                 delay = (r["task_done_t"].get(aff, np.nan) - ff["task_done_t"].get(aff, np.nan)) if aff else 0.0
@@ -213,8 +226,8 @@ def figs(a_rows, ff_rows, b_rows, tune_rows, lam):
     for ax, c in zip(axs, ("B", "D")):
         labels = [f"{STAGE_CN[s]}\n{TIMING_CN[t][:4]}" for s in range(3) for t in TIMINGS]
         for j, st in enumerate(STRATS):
-            v = [np.mean([r["recompute_s"] for r in a_rows if r["combo"] == c and r["strategy"] == st and r["fault_stage"] == s and r["timing"] == t])
-                 for s in range(3) for t in TIMINGS]
+            v = [np.mean(vals) if (vals := [r["recompute_s"] for r in a_rows if r["combo"] == c and r["strategy"] == st and r["fault_stage"] == s and r["timing"] == t]) else float("nan")
+                 for s in range(3) for t in TIMINGS]  # 空组（如已排除的聚合 after_ack）不画柱子
             ax.bar(np.arange(9) + (j - 1) * 0.27, v, 0.27, color=COL[st], label=STRAT_CN[st])
         ax.set_xticks(range(9)); ax.set_xticklabels(labels, fontsize=7)
         ax.set_title(f"组合{c}（{COMBOS[c].desc}）：重复计算量"); ax.grid(axis="y", alpha=.3)
@@ -286,6 +299,7 @@ def figs(a_rows, ff_rows, b_rows, tune_rows, lam):
     # fig8 lambda tuning
     fig, ax1 = plt.subplots(figsize=(7, 4))
     ax1.plot([r["lambda"] for r in tune_rows], [r["mean_fault_makespan_s"] for r in tune_rows], "o-", color="#dc2626", label="含故障平均完成时间")
+    ax1.plot([r["lambda"] for r in tune_rows], [r["recovery_increment_s"] for r in tune_rows], "^-", color="#7c3aed", label="恢复增量（选参标准）")
     ax1.plot([r["lambda"] for r in tune_rows], [r["ff_makespan_s"] for r in tune_rows], "s--", color="#2563eb", label="无故障完成时间")
     ax2 = ax1.twinx()
     ax2.bar([r["lambda"] for r in tune_rows], [r["ff_ckpt_MB"] for r in tune_rows], width=[l * 0.3 for l in LAMS], alpha=.25, color="#16a34a", label="无故障状态传输量")

@@ -72,6 +72,7 @@ class Worker:
     cur_end: float = 0.0
     cur_stage: int = -1
     cur_cost: float = 0.0
+    acc: float = 0.0                # C_k: 自上次检查点以来的累计阶段代价（本阶段开始时的值）
     local: Optional[Data] = None
     desc: Optional[TaskDesc] = None
     fault_on_next_start: bool = False
@@ -164,10 +165,10 @@ class Sim:
         w = self.workers[wid]
         if not w.alive or w.op != op:
             return
+        w.acc = acc                 # 记下本阶段开始时的累计代价，供退化重排/瞬态重试时带回
         # transient fault pending on this worker: the stage fails right at its start
         f = self.fault
-        if f and f.kind == "transient" and self.fault_fired and wid == f.worker and self.t < f.at + f.duration \
-                and (w.fault_on_next_start or True):
+        if f and f.kind == "transient" and self.fault_fired and wid == f.worker and self.t < f.at + f.duration:
             if w.fault_on_next_start or self.t >= f.at:
                 w.fault_on_next_start = False
                 self.push(self.t + self.cfg.msg_lat, "error_report", wid, op, stage)
@@ -186,7 +187,7 @@ class Sim:
         w.cur_stage = -1
         out = run_stage(stage, w.local, self.c)
         w.local = out
-        acc += w.cur_cost / max(w.slow, 1e-9) * w.slow
+        acc += w.cur_cost  # cur_cost 已含慢速因子（stage_cost_s × slow），直接累加
         last = stage == N_STAGES - 1
         if last:
             kind, size = "final", out.nbytes
@@ -238,9 +239,13 @@ class Sim:
         f = self.fault
         trigger = f and f.kind == "fatal" and not self.fault_fired and f.timing == "after_ack" and f.stage == stage and wid == f.worker
         if stage == N_STAGES - 1:
+            # 聚合阶段已完成、任务已结束：崩溃前不再派新任务。否则崩溃
+            # 会杀死刚派上的下一个任务，故障阶段标签就贴错了（见实验 A）。
+            # 此时工作节点是空闲的，崩溃不影响任何在途任务。
             self.finish_exec(w)
             if trigger:
                 self.schedule_crash(self.t + 0.01)
+                return
             self.assign()
             return
         if trigger:
@@ -288,7 +293,7 @@ class Sim:
                 w.cur_cost = done_part + remaining
                 w.cur_end = self.t + remaining
                 # re-schedule the in-flight stage with the new end time (same accumulated work)
-                self.push(w.cur_end, "stage_done", wid, w.op, w.cur_stage, 0.0)
+                self.push(w.cur_end, "stage_done", wid, w.op, w.cur_stage, w.acc)
             if self.cfg.policy == "self_describing":
                 # degradation is self-described in the next heartbeat
                 t_hb = math.ceil(self.t / self.cfg.hb + 1e-9) * self.cfg.hb
@@ -397,7 +402,8 @@ class Sim:
             self.m["actions"].append("retry")
             w.op += 1
             # retry the failed stage locally (input still in worker memory) after exponential backoff
-            self.push(self.t + self.cfg.backoff0 * (2 ** n), "begin_stage", wid, w.op, stage, 0.0)
+            # acc 带回本阶段开始时的累计值：失败阶段的代价尚未计入，不能清零
+            self.push(self.t + self.cfg.backoff0 * (2 ** n), "begin_stage", wid, w.op, stage, w.acc)
         else:
             self.m["actions"].append("retry_exhausted_isolate")
             w.excluded = True

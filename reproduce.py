@@ -9,9 +9,9 @@ import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parent
-MODULES = {"01": ("thesis", "experiment"),
-           "02": ("thesis", "experiment", "mp_experiment", "defense"),
-           "03": ("thesis", "experiment", "defense")}
+MODULES = {"01": ("experiment",),  # src/thesis.py 已删除（遗留玩具代码，不用于论文数据）
+           "02": ("experiment", "mp_experiment", "defense"),  # src/thesis.py 已删除（遗留玩具代码，不用于论文数据）
+           "03": ("experiment", "defense")}
 
 
 def verify(topic, folder):
@@ -19,11 +19,9 @@ def verify(topic, folder):
         tests = [("regime_budget_per_seed.csv", ("regime", "budget_level", "policy", "seed"),
                   product(("stable", "moderate", "dynamic"), ("tight", "mid", "loose"),
                           ("full", "fixed", "latency_aware"), range(3)))]
-        required = ["thesis/accuracy_latency.png", "thesis/model_accuracy.csv",
-                    "thesis/main_results_summary.csv", "thesis/tradeoff_mid_budget.csv",
-                    "thesis/k3_relay_results.csv", "thesis/dynamic_network_results.csv"]
-        if len(list((folder / "thesis").glob("fig*.png"))) != 7:
-            raise RuntimeError("expected seven numbered thesis figures")
+        required = ["regime_budget_summary.csv", "regime_budget_per_seed.csv",
+                    "params_selected.csv", "fig_regime_budget.png",
+                    "fig_dynamic_timeout_trace.png"]
     elif topic == "02":
         tests = [("defense_fault_runs.csv", ("size", "policy", "stage", "timing", "seed"),
                   product("ABC", ("per_stage", "recompute", "selective"), range(3),

@@ -93,17 +93,20 @@ def train_seed(seed: int, d: dict, log_rows: list):
 def measure_timing(model, x, n=500, warmup=50):
     """Single-sample forward timing of each stage (median of n runs)."""
     model.eval()
+    prev_threads = torch.get_num_threads()
     torch.set_num_threads(1)
     t1s, t2s, te = [], [], []
-    with torch.no_grad():
-        for i in range(n + warmup):
-            xb = torch.from_numpy(x[i:i + 1])
-            a = time.perf_counter(); h = model.stage1(xb); b = time.perf_counter()
-            model.exit1(h); c = time.perf_counter()
-            model.stage2(h); e = time.perf_counter()
-            if i >= warmup:
-                t1s.append((b - a) * 1e3); te.append((c - b) * 1e3); t2s.append((e - c) * 1e3)
-    torch.set_num_threads(8)
+    try:
+        with torch.no_grad():
+            for i in range(n + warmup):
+                xb = torch.from_numpy(x[i:i + 1])
+                a = time.perf_counter(); h = model.stage1(xb); b = time.perf_counter()
+                model.exit1(h); c = time.perf_counter()
+                model.stage2(h); e = time.perf_counter()
+                if i >= warmup:
+                    t1s.append((b - a) * 1e3); te.append((c - b) * 1e3); t2s.append((e - c) * 1e3)
+    finally:
+        torch.set_num_threads(prev_threads)
     return np.array(t1s), np.array(te), np.array(t2s)
 
 

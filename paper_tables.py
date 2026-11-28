@@ -27,29 +27,27 @@ def grouped(rows, keys, metrics):
 
 
 def early(figs):
-    from src.netsim import NETWORKS
-    folder = figs / "thesis"
-    summary = read(folder / "main_results_summary.csv")
-    full = {r["network"]: r for r in summary if r["policy"] == "full" and r["budget_level"] == "mid"}
-    tables = {1: [dict(network=k, bandwidth_mbps=v.bw_mbps, delay_ms=v.delay_ms, jitter_ms=v.jitter_ms,
-                       serialization_ms=v.serialization_ms(), full_mean_ms=full[k]["mean_latency_ms_mean"],
-                       full_p95_ms=full[k]["p95_latency_ms_mean"]) for k, v in NETWORKS.items()],
-              2: read(folder / "model_accuracy.csv"),
-              3: [r for r in read(folder / "exit1_calibration.csv") if r["seed"] == "0" and r["bin_lo"] != "ECE"],
-              4: grouped(read(folder / "confidence_measure_comparison.csv"), ["target_exit_ratio", "measure"], ["accuracy"]),
-              5: [r for r in read(folder / "params_selected.csv") if r["seed"] in ("0", "shared")]}
-    for n, network in enumerate(("good", "medium", "poor"), 6):
-        tables[n] = [r for r in summary if r["network"] == network and r["policy"] in ("full", "fixed", "latency_aware", "latency_aware_shared")]
-    sweep = [r for r in read(folder / "budget_sweep.csv") if r["network"] == "medium"
-             and int(r["budget_ms"]) in (15, 20, 25, 30, 35, 40)]
-    tables[9] = grouped(sweep, ["budget_ms", "policy"], ["timeout_rate"])
-    ablations = {("medium", "mid"), ("poor", "tight"), ("good", "loose"), ("poor", "loose")}
-    tables[10] = [r for r in summary if (r["network"], r["budget_level"]) in ablations and
-                  r["policy"] in ("fixed", "conf_only", "feas_only", "latency_aware")]
-    metrics = ["accuracy", "ontime_accuracy", "mean_latency_ms", "timeout_rate", "mean_tx_bytes", "exit1_ratio"]
-    tables[11] = grouped(read(folder / "k3_relay_results.csv"), ["budget_ms", "policy"], metrics)
-    tables[12] = grouped(read(folder / "dynamic_network_results.csv"), ["policy"], metrics)
-    tables[13] = read(figs / "compute_timing.csv")
+    """Chapter 5 tables for topic 01, from the regime experiment only.
+
+    The old thesis-era tables (static good/medium/poor networks, budgets
+    10/30/80 ms, figs/thesis/*) were removed together with src/thesis.py:
+    that experiment used a different protocol from src/experiment.py and its
+    outputs were never committed. Tables now come from the committed regime
+    outputs (budgets 12/20/80 ms, three fluctuating regimes).
+    """
+    summary = read(figs / "regime_budget_summary.csv")
+    per_seed = read(figs / "regime_budget_per_seed.csv")
+    params = read(figs / "params_selected.csv")
+    metrics = ["accuracy", "ontime_accuracy", "deadline_hit_rate", "timeout_rate",
+               "mean_latency_ms", "exit1_ratio"]
+    tables = {
+        1: [{k: r[k] for k in ("regime", "budget_level", "budget_ms", "policy")}
+            | {m + "_mean": r[m + "_mean"] for m in metrics} for r in summary],
+        2: params,
+        3: read(figs / "compute_timing.csv"),
+        4: grouped(per_seed, ["regime", "budget_level", "policy"],
+                   ["accuracy", "ontime_accuracy", "deadline_hit_rate"]),
+    }
     return tables
 
 

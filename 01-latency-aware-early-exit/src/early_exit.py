@@ -21,7 +21,15 @@ def run_with_budget(
     budget_ms: float,
     confidence_threshold: float = 0.85,
 ) -> StageResult:
-    """Run stages sequentially; exit early on confidence or remaining budget."""
+    """Run stages sequentially; exit early on confidence or remaining budget.
+
+    The budget is a post-execution exit rule, not a pre-execution hard cap:
+    a stage's cost is only known after it runs, so a stage whose cost alone
+    exceeds the budget still executes and is returned. ``stages`` must not
+    be empty.
+    """
+    if not stages:
+        raise ValueError("at least one stage is required")
     elapsed = 0.0
     last: Optional[StageResult] = None
     for i, stage in enumerate(stages):
@@ -33,12 +41,20 @@ def run_with_budget(
         last = StageResult(stage=i + 1, confidence=conf, latency_ms=elapsed, output=out)
         if conf >= confidence_threshold or elapsed >= budget_ms:
             return last
-    assert last is not None
-    return last
+    return last  # non-empty stages always set last
 
 
 def demo_stages(seed: int = 0):
-    """Deterministic toy stages for demos/tests."""
+    """Deterministic toy stages for demos/tests.
+
+    ``seed`` deterministically jitters confidence (+/-0.03) and cost (+/-1 ms)
+    around the same base values, so different seeds give different stages
+    while the demo behaviour (stage 1 under a 10 ms budget, stage 3 at
+    confidence 0.85) is preserved.
+    """
+    import random
+
+    rng = random.Random(seed)
     seq = [
         (0.55, "coarse", 8.0),
         (0.72, "mid", 12.0),
@@ -46,6 +62,8 @@ def demo_stages(seed: int = 0):
     ]
     out = []
     for conf, label, cost in seq:
+        conf = round(min(0.99, max(0.01, conf + rng.uniform(-0.03, 0.03))), 3)
+        cost = round(cost + rng.uniform(-1.0, 1.0), 3)
         def make(c=conf, lab=label, cst=cost):
             return lambda: (c, lab, cst)
         out.append(make())

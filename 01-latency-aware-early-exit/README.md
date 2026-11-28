@@ -13,6 +13,12 @@
 - **强波动**：常态约 80 Mbit/s、6 ms，带宽起伏更大；拥塞突发约 3.5 Mbit/s、35 ms、抖动 6 ms。突发时继续推理约 50 ms。
 - **预算**：紧 12 ms、中 20 ms、松 80 ms。
 
+实验口径以 `src/experiment.py` 为准，是唯一实验入口：`python3 -m src.experiment`。旧版实验脚本 `src/thesis.py` 已删除，它用的是另一套口径（静态三档网络 good/medium/poor，预算 10/30/80 ms，选参标准也不同），其输出 `figs/thesis/` 从未提交，论文不要引用它。
+
+探测机制：时延感知网格 `LA_GRID` 里 `probe_every=1`，即每次因“继续会超时”而提前退出时都会发一次探测，用真实链路时延更新 EWMA 估计。强波动、紧预算下约两成样本发探测（种子 0/1/2 分别为 19.6%、23.1%、17.2%）。探测计入 `mean_tx_bytes`，但不计入时延：这是“后台发送不占时延”的假设，论文写“提前退出节省传输”时须写明这一点。
+
+`src/early_exit.py` 只是演示用的玩具，不参与实验评分：它的预算是执行后退出准则，不是执行前硬上限，因为一个阶段的耗时只有执行后才知道。
+
 ```bash
 python3 -m src.train        # 可选；需要 torch。已提交出口输出和阶段耗时，可跳过
 python3 -m src.experiment   # numpy / matplotlib

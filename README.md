@@ -49,10 +49,7 @@ python reproduce.py --out defense-results
 
 | 论文内容 | 源数据或图表（相对于对应 figs 目录） |
 |---|---|
-| 01 表 5-2 至 5-4、图 5-1 和 5-2 | `thesis/model_accuracy.csv`、`train_log.csv`、`thesis/exit1_calibration.csv`、`thesis/confidence_measure_comparison.csv` |
-| 01 表 5-5 至 5-10、图 5-3 至 5-6 | `thesis/params_selected.csv`、`thesis/main_results_summary.csv`、`thesis/budget_sweep.csv`、`thesis/tradeoff_mid_budget.csv`。图 5-3 对应 `fig5_exit_stage_distribution.png`，图 5-4 对应 `fig3_tradeoff_mid_budget.png`，图 5-5 对应 `fig4_timeout_vs_budget.png`。普通分类准确率与时延另见 `thesis/accuracy_latency.png`。 |
-| 01 三逻辑节点、时变链路、阶段耗时（表 5-11 至 5-13、图 5-7） | `thesis/k3_relay_results.csv`、`thesis/dynamic_network_results.csv`、`thesis/fig7_dynamic_network.png`、`compute_timing.csv` |
-| 01 新版波动网络结果 | `regime_budget_per_seed.csv`、`regime_budget_summary.csv`、`params_selected.csv`，预算 12/20/80 ms；论文原配置使用 10/30/80 ms，文件在 `thesis/`。 |
+| 01 第五章表（新版波动网络结果，唯一口径） | `regime_budget_per_seed.csv`、`regime_budget_summary.csv`、`params_selected.csv`，预算 12/20/80 ms，三档时变网络；图为 `fig_regime_budget.png`、`fig_dynamic_timeout_trace.png`。旧版静态网络配置（预算 10/30/80 ms，`thesis/`）已删除，不再引用。阶段耗时另见 `compute_timing.csv`，训练曲线见 `train_log.csv`。 |
 | 02 表 5.2 和 5.3 | `defense_fault_summary.csv`。表 5.2 选 `stage=1, timing=during`，按 A/B/C 与策略列恢复时间。表 5.3 再选 B，取重复计算时间、无故障传输字节和恢复装载字节。 |
 | 02 故障窗口、正确性与存储开销 | `defense_fault_runs.csv` 每次一行，含终止进程退出码、结果摘要与参考摘要。三个阶段 × 三个时机 × 三种规模 × 三种策略 × 五次重复。`dedup_entries` 为去重项数，`dedup_serialized_bytes` 为去重表序列化大小，`retained_checkpoint_bytes` 为保留检查点的序列化字节数。终态确认后杀进程时，该任务恢复等待计零。 |
 | 02 图 5-1 和 5-2 | `recovery_action_distribution.png`、`transient_retry_histogram.png` 为故障策略仿真图。真实进程终止实验见 `defense_fault_windows.png`。 |

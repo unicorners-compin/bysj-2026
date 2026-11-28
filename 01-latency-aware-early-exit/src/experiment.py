@@ -232,7 +232,7 @@ def make_figs(summary, series):
                 ax.bar(x + (j - 1) * 0.25, means, 0.25, yerr=stds, capsize=2, color=colors[policy], label=names[policy])
             ax.set_xticks(x)
             ax.set_xticklabels([level_cn[level] for level in levels])
-            ax.set_ylim(0, 112)
+            ax.set_ylim(0, 100)
             ax.grid(axis="y", alpha=0.3)
             if row == 0:
                 ax.set_title(regime_cn[regime])

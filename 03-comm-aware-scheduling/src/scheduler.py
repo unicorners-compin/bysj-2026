@@ -1,4 +1,11 @@
-"""Communication-load-aware task placement."""
+"""Communication-load-aware task placement (legacy static scoring demo).
+
+NOTE: the alpha/beta naming here is the opposite of src/des.py. Here
+alpha weights CPU load and beta weights communication load, while in
+des.py Policy.alpha weights the communication term and Policy.beta
+weights the queueing term. Kept only as a legacy对照 example; the
+paper's main results use des.py.
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -48,5 +55,7 @@ def place_tasks(
         assert best_name is not None
         out.append(Placement(task=task, node=best_name, score=best_score))
         cpu, comm = loads[best_name]
-        loads[best_name] = (min(1.0, cpu + cpu_bump), min(1.0, comm + comm_bump))
+        # No 1.0 cap: with a cap, loads saturate after one or two tasks and
+        # every node scores the same, so later placements carry no signal.
+        loads[best_name] = (cpu + cpu_bump, comm + comm_bump)
     return out

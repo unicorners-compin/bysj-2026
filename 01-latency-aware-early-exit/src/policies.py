@@ -29,6 +29,14 @@ class Policy:
     ewma: float = 0.1         # estimator smoothing; 0 => never update (static estimate)
     probe_every: int = 0      # send a probe feature after this many samples without observation (0 = off)
 
+    def __post_init__(self):
+        # A fixed-threshold policy must never use a dynamic threshold, even
+        # if the caller leaves dynamic=True (its default). Without this,
+        # Policy(kind="fixed", feasibility=True) silently behaves like a
+        # dynamic policy.
+        if self.kind == "fixed":
+            object.__setattr__(self, "dynamic", False)
+
 
 def run_policy(p: Policy, conf1, pred1, pred2, label, tr: Trace, budget: float, node: NodeCfg):
     n = len(label)

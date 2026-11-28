@@ -338,11 +338,9 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
         target = kill and task_id == affected and stage == kill.stage_id and victim.value < 0
         if target and kill.timing in ("before_confirm", "after_confirm"):
             boundary_delay = np.random.default_rng(kill.seed).uniform(0.001, 0.005)
-        if target and kill.timing == "before_confirm":
-            time.sleep(boundary_delay)
-            st["lost_compute_s"] = float(dt)
-            _terminate(wid, stage)
-            return
+        # 确认语义与单进程仿真一致：协调端收到即确认，先落盘再杀。
+        # 以前 before_confirm 是先杀后确认，刚发到的阶段结果会被丢掉，
+        # 同一个故障时机在两套原型里含义相反。
         status = log.accept(task_id, stage, kind, data)
         if status == "dup":
             st["reexec_stages"] += 1
@@ -354,6 +352,11 @@ def run_job(combo: Combo, cfg: MpCfg, kill: Optional[KillSpec] = None) -> dict:
             done.add(task_id)
             if task_id == affected and affected_done_at is None:
                 affected_done_at = time.monotonic()
+        if target and kill.timing == "before_confirm":
+            time.sleep(boundary_delay)
+            st["lost_compute_s"] = float(dt)
+            _terminate(wid, stage)
+            return
         if target and kill.timing == "after_confirm":
             time.sleep(boundary_delay)
             _terminate(wid, stage)

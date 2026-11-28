@@ -139,28 +139,42 @@ class Sim:
             return self.backlog_ms(now), self.inflight_cnt + np.array([len(q) for q in self.queue]) + \
                 np.array([r is not None for r in self.running]), np.maximum(self.chan_free - now, 0)
         if now - self.snap_t >= self.p.info_period_ms:
+            # snap_t stays aligned to the info_period grid (anchored at the
+            # first snapshot); t0 is the grid time itself, not `now`, so the
+            # snapshot decays from the grid boundary and refreshes strictly
+            # every info_period_ms.
             self.snap_t = now - ((now - self.snap_t) % self.p.info_period_ms) if self.snap is not None else now
             self.snap = (self.backlog_ms(now), self.inflight_cnt + np.array([len(q) for q in self.queue]) +
-                         np.array([r is not None for r in self.running]), np.maximum(self.chan_free - now, 0), now)
+                         np.array([r is not None for r in self.running]), np.maximum(self.chan_free - now, 0), self.snap_t)
         b, c, ch, t0 = self.snap
         return np.maximum(b - (now - t0), 0), c, np.maximum(ch - (now - t0), 0)
-
-    def comm_ms(self, k, src, dst, chan_wait):
-        if src == dst:
-            return np.zeros_like(chan_wait) if np.ndim(dst) else 0.0
-        return chan_wait + self.data[k] * 8e3 / self.bw[dst] + self.D[src, dst]
 
     def choose(self, k, now):
         p, s = self.p, self.entry[k]
         full = np.array([len(self.queue[j]) + self.inflight_cnt[j] >= self.qlen[j] for j in range(8)])
+        avail = np.where(~full)[0]
         if p.kind == "random":
-            return int(self.rng.integers(8))
+            if len(avail) == 0:
+                return int(self.rng.integers(8))  # all full: will be rejected in on_task
+            return int(self.rng.choice(avail))
         if p.kind == "round_robin":
-            j = self.rr % 8
+            start = self.rr % 8
             self.rr += 1
-            return j
+            for d in range(8):
+                j = (start + d) % 8
+                if not full[j]:
+                    return j
+            return start  # all full: will be rejected in on_task
         if p.kind == "nearest":
-            return s       # entry node itself is always the nearest (zero transfer)
+            if not full[s]:
+                return s       # entry node itself is always the nearest (zero transfer)
+            if len(avail) == 0:
+                return s       # all full: will be rejected in on_task
+            # Entry node is full: fall back to the non-full node with the
+            # smallest transfer time (channel wait + serialisation + propagation).
+            _, _, chan = self.view(now)
+            comm = chan[avail] + self.data[k] * 8e3 / self.bw[avail] + self.D[s, avail]
+            return int(avail[int(np.argmin(comm))])
         backlog, cnt, chan = self.view(now)
         if p.kind == "least_load":
             c = np.where(full, 1e18, cnt + 1e-6 * np.arange(8))
@@ -227,6 +241,12 @@ class Sim:
     def on_check(self, now):
         p = self.p
         rem = np.where([r is not None for r in self.running], np.maximum(self.run_end - now, 0.0), 0.0)
+        # Local adjustments to the (stale) load snapshot within this check round:
+        # a task migrated to node m in this round is invisible to later decisions
+        # in the same round, so account for it here instead of letting several
+        # tasks pile onto the same apparently-emptiest node.
+        extra_backlog = np.zeros(8)
+        extra_chan = np.zeros(8)
         for j in range(8):
             ahead = rem[j]
             for k in list(self.queue[j]):
@@ -235,6 +255,8 @@ class Sim:
                     continue
                 t_stay = ahead + self.work[k] / self.speed[j]
                 backlog, cnt, chan = self.view(now)
+                backlog = backlog + extra_backlog
+                chan = chan + extra_chan
                 best, best_t = None, t_stay
                 for m in range(8):
                     if m == j or len(self.queue[m]) + self.inflight_cnt[m] >= self.qlen[m]:
@@ -248,8 +270,16 @@ class Sim:
                     self.queued_work[j] -= self.work[k]
                     self.migrated[k] = True
                     self.send(k, j, best, now, migration=True)
+                    extra_backlog[best] += self.work[k] / self.speed[best]
+                    extra_chan[best] += self.data[k] * 8e3 / self.bw[best]
+                    extra_backlog[j] -= self.work[k] / self.speed[j]
                 else:
                     ahead += self.work[k] / self.speed[j]
+
+    def _unfinished(self):
+        # Tasks still in the system: queued, running, or in transfer.
+        return int(sum(len(q) for q in self.queue) +
+                   sum(r is not None for r in self.running) + self.inflight_cnt.sum())
 
     def run(self):
         w0 = time.perf_counter()
@@ -257,10 +287,7 @@ class Sim:
         for k in range(n):
             self.push(self.arr[k], "task", k)
         if self.p.migrate:
-            t = self.p.check_ms
-            while t < self.arr[-1]:
-                self.push(t, "check")
-                t += self.p.check_ms
+            self.push(self.p.check_ms, "check")
         while self.ev:
             t, _, kind, a = heapq.heappop(self.ev)
             if kind == "task":
@@ -271,6 +298,10 @@ class Sim:
                 self.on_done(a[0], a[1], t)
             else:
                 self.on_check(t)
+                # Keep checking past the last arrival until the queues drain,
+                # so tail tasks still get a migration chance.
+                if t < self.arr[-1] or self._unfinished() > 0:
+                    self.push(t + self.p.check_ms, "check")
         self.wall_s = time.perf_counter() - w0
         self.end_t = t
         return self
