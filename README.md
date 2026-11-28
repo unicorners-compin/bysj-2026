@@ -26,3 +26,29 @@ python3 -m src.experiment
 02 含单进程事件驱动仿真，以及本机多进程故障恢复原型（1 个协调进程 + 至少 3 个工作进程，可在运行中杀死一个工作进程）；03 为单进程离散事件仿真。论文引用时请标明「教学原型仿真」。
 
 依赖：`matplotlib`、`numpy`（见各目录 `requirements.txt`）；01 的 `src.train` 另需 `torch`（CPU 即可）。
+
+
+## 答辩复现
+
+在仓库根目录执行以下命令。每个课题在新目录中从源码运行，实验结束会检查主要实验组合、重复次数和输出文件。可用 `--topic 01`、`--topic 02` 或 `--topic 03` 单独运行。再次执行请指定新的输出目录。
+
+```sh
+python -m pip install numpy matplotlib
+python reproduce.py --out defense-results
+```
+
+结果位于 `defense-results/<课题目录>/figs/`。其中 `tables/table_5_XX.csv` 对应论文第五章的表号。准确率、超时率、利用率等比例在 CSV 中取 0 到 1，正文以百分数展示时乘以 100；标准差按独立重复计算。调度的 `grid_node_load.csv` 和 `grid_node_load.png` 单列 8 个节点的利用率。故障恢复采用本机多进程，建议在空闲机器上单独运行 02 后引用墙钟时间。中文图在 Windows 使用微软雅黑，Linux 建议安装 Noto Sans CJK。
+
+| 论文内容 | 源数据或图表（相对于对应 figs 目录） |
+|---|---|
+| 01 表 5-2 至 5-4、图 5-1 和 5-2 | `thesis/model_accuracy.csv`、`train_log.csv`、`thesis/exit1_calibration.csv`、`thesis/confidence_measure_comparison.csv` |
+| 01 表 5-5 至 5-10、图 5-3 至 5-6 | `thesis/params_selected.csv`、`thesis/main_results_summary.csv`、`thesis/budget_sweep.csv`、`thesis/tradeoff_mid_budget.csv`。图 5-3 对应 `fig5_exit_stage_distribution.png`，图 5-4 对应 `fig3_tradeoff_mid_budget.png`，图 5-5 对应 `fig4_timeout_vs_budget.png`。普通分类准确率与时延另见 `thesis/accuracy_latency.png`。 |
+| 01 三逻辑节点、时变链路、阶段耗时（表 5-11 至 5-13、图 5-7） | `thesis/k3_relay_results.csv`、`thesis/dynamic_network_results.csv`、`thesis/fig7_dynamic_network.png`、`compute_timing.csv` |
+| 01 新版波动网络结果 | `regime_budget_per_seed.csv`、`regime_budget_summary.csv`、`params_selected.csv`，预算 12/20/80 ms；论文原配置使用 10/30/80 ms，文件在 `thesis/`。 |
+| 02 表 5.2 和 5.3 | `defense_fault_summary.csv`。表 5.2 选 `stage=1, timing=during`，按 A/B/C 与策略列恢复时间。表 5.3 再选 B，取重复计算时间、无故障传输字节和恢复装载字节。 |
+| 02 故障窗口、正确性与存储开销 | `defense_fault_runs.csv` 每次一行，含终止进程退出码、结果摘要与参考摘要。三个阶段 × 三个时机 × 三种规模 × 三种策略 × 五次重复。`dedup_entries` 为去重项数，`dedup_serialized_bytes` 为去重表序列化大小，`retained_checkpoint_bytes` 为保留检查点的序列化字节数。终态确认后杀进程时，该任务恢复等待计零。 |
+| 02 图 5-1 和 5-2 | `recovery_action_distribution.png`、`transient_retry_histogram.png` 为故障策略仿真图。真实进程终止实验见 `defense_fault_windows.png`。 |
+| 03 表 5.2 至 5.5 | `main_results_summary.csv` 按 C3、C1、C3 分别取对比与消融结果。表 5.4 用 `theta_sweep.csv` 筛选 C2 后按阈值对种子取均值。 |
+| 03 图 5-1 和 5-2、九场景验收 | `policy_avg_score.png`、`policy_comm_balance.png` 对应原稿静态放置图。离散事件实验另输出 `grid_runs.csv`、`grid_summary.csv` 和 `grid_migration_count.png`。每任务最多迁移一次，计数可直接解释为迁移任务数。 |
+
+01 默认读取仓库随附的三组 MNIST 出口预测、训练日志和计算耗时。重新训练并保存三份权重需安装 PyTorch 并能下载 MNIST，然后运行 `python reproduce.py --topic 01 --train --out retrained`。权重、对应预测和图表处在同一次运行目录下。墙钟耗时随机器变化。02 和 03 稿件中标有 `Suggested` 的数字为示例，答辩时请引用 CSV 实值。
